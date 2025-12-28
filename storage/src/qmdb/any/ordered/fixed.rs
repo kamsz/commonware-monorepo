@@ -193,59 +193,6 @@ mod test {
     }
 
     #[test_traced("WARN")]
-    fn test_ordered_any_fixed_db_empty() {
-        let executor = deterministic::Runner::default();
-        executor.start(|context| async move {
-            let mut db = open_db(context.clone()).await;
-            assert_eq!(db.op_count(), 1);
-            assert!(db.is_empty());
-            assert!(db.get_metadata().await.unwrap().is_none());
-            assert!(matches!(db.prune(db.inactivity_floor_loc()).await, Ok(())));
-
-            // Make sure closing/reopening gets us back to the same state, even after adding an
-            // uncommitted op, and even without a clean shutdown.
-            let d1 = Sha256::fill(1u8);
-            let d2 = Sha256::fill(2u8);
-            let root = db.root();
-            let mut db = db.into_mutable();
-            db.update(d1, d2).await.unwrap();
-            let db = open_db(context.clone()).await;
-            assert_eq!(db.root(), root);
-            assert_eq!(db.op_count(), 1);
-
-            // Test calling commit on an empty db.
-            let metadata = Sha256::fill(3u8);
-            let db = db.into_mutable();
-            let (db, range) = db.commit(Some(metadata)).await.unwrap();
-            let mut db = db.into_merkleized();
-            assert_eq!(range.start, 1);
-            assert_eq!(range.end, 2);
-            assert_eq!(db.op_count(), 2); // floor op added
-            assert_eq!(db.get_metadata().await.unwrap(), Some(metadata));
-            let root = db.root();
-            assert!(matches!(db.prune(db.inactivity_floor_loc()).await, Ok(())));
-
-            // Re-opening the DB without a clean shutdown should still recover the correct state.
-            let db = open_db(context.clone()).await;
-            assert_eq!(db.op_count(), 2);
-            assert_eq!(db.get_metadata().await.unwrap(), Some(metadata));
-            assert_eq!(db.root(), root);
-
-            // Confirm the inactivity floor doesn't fall endlessly behind with multiple commits.
-            let mut db = db.into_mutable();
-            for _ in 1..100 {
-                let (new_db, _) = db.commit(None).await.unwrap();
-                db = new_db.into_mutable();
-                assert_eq!(db.op_count() - 1, db.inactivity_floor_loc());
-            }
-            let (db, _) = db.commit(None).await.unwrap();
-            let db = db.into_merkleized();
-
-            db.destroy().await.unwrap();
-        });
-    }
-
-    #[test_traced("WARN")]
     // Test the edge case that arises where we're inserting the second key and it precedes the first
     // key, but shares the same translated key.
     fn test_ordered_any_fixed_db_translated_key_collision_edge_case() {
@@ -639,6 +586,16 @@ mod test {
             assert!(db.get(&k).await.unwrap().is_none());
 
             db.destroy().await.unwrap();
+        });
+    }
+
+    // Test that merkleization state changes don't reset `steps`.
+    #[test_traced("DEBUG")]
+    fn test_any_ordered_fixed_db_steps_not_reset() {
+        let executor = deterministic::Runner::default();
+        executor.start(|context| async move {
+            let db = open_db(context).await;
+            crate::qmdb::any::test::test_any_db_steps_not_reset(db).await;
         });
     }
 

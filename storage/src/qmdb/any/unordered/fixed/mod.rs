@@ -273,7 +273,6 @@ pub(super) mod test {
         });
     }
 
-    /*
     #[test_traced("WARN")]
     fn test_any_fixed_db_multiple_commits_delete_gets_replayed() {
         let executor = deterministic::Runner::default();
@@ -287,7 +286,17 @@ pub(super) mod test {
             )
             .await;
         });
-    }*/
+    }
+
+    // Test that merkleization state changes don't reset `steps`.
+    #[test_traced("DEBUG")]
+    fn test_any_unordered_fixed_db_steps_not_reset() {
+        let executor = deterministic::Runner::default();
+        executor.start(|context| async move {
+            let db = open_db(context).await;
+            crate::qmdb::any::test::test_any_db_steps_not_reset(db).await;
+        });
+    }
 
     #[test]
     fn test_any_fixed_db_historical_proof_basic() {

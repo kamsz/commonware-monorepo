@@ -965,6 +965,7 @@ where
     H: Hasher,
     Operation<K, V>: Codec,
 {
+    type Mutable = Db<E, C, I, H, Update<K, V>, Unmerkleized, NonDurable>;
     type Durable = Db<E, C, I, H, Update<K, V>, Merkleized<H>, Durable>;
 
     async fn commit(
@@ -972,6 +973,10 @@ where
         metadata: Option<V::Value>,
     ) -> Result<(Self::Durable, Range<Location>), Error> {
         self.commit(metadata).await
+    }
+
+    fn into_mutable(self) -> Self::Mutable {
+        self.into_mutable()
     }
 }
 
@@ -1000,6 +1005,10 @@ where
 
     async fn into_merkleized(self) -> Result<Self::Merkleized, Error> {
         Ok(self.into_merkleized())
+    }
+
+    fn steps(&self) -> u64 {
+        self.durable_state.steps
     }
 }
 
@@ -1030,6 +1039,9 @@ mod test {
     /// A type alias for the concrete [variable::Db] type used in these unit tests.
     type VariableDb = variable::Db<Context, FixedBytes<4>, Digest, Sha256, TwoCap>;
 
+    /// A type alias for a variable db with Digest keys (for generic tests).
+    type DigestVariableDb = variable::Db<Context, Digest, Digest, Sha256, TwoCap>;
+
     /// Helper trait for testing Any databases that cycle through all four states.
     trait TestableAnyDb<V>:
         CleanAny<Key = FixedBytes<4>> + MerkleizedStore<Value = V, Digest = Digest>
@@ -1051,6 +1063,13 @@ mod test {
     /// Return an `Any` database initialized with a variable config.
     async fn open_variable_db(context: Context) -> VariableDb {
         VariableDb::init(context, variable_db_config("partition"))
+            .await
+            .unwrap()
+    }
+
+    /// Return a variable db with Digest keys for generic tests.
+    async fn open_digest_variable_db(context: Context) -> DigestVariableDb {
+        DigestVariableDb::init(context, variable_db_config("digest_partition"))
             .await
             .unwrap()
     }
@@ -1281,6 +1300,16 @@ mod test {
         executor.start(|context| async move {
             let db = open_variable_db(context.clone()).await;
             test_ordered_any_db_basic(context, db, |ctx| Box::pin(open_variable_db(ctx))).await;
+        });
+    }
+
+    // Test that merkleization state changes don't reset `steps`.
+    #[test_traced("DEBUG")]
+    fn test_any_ordered_variable_db_steps_not_reset() {
+        let executor = Runner::default();
+        executor.start(|context| async move {
+            let db = open_digest_variable_db(context).await;
+            crate::qmdb::any::test::test_any_db_steps_not_reset(db).await;
         });
     }
 

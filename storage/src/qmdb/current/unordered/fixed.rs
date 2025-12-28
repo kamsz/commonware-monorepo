@@ -828,10 +828,15 @@ impl<
         const N: usize,
     > MerkleizedNonDurableAny for Db<E, K, V, H, T, N, Merkleized<H>, NonDurable>
 {
+    type Mutable = Db<E, K, V, H, T, N, Unmerkleized, NonDurable>;
     type Durable = Db<E, K, V, H, T, N, Merkleized<H>, Durable>;
 
     async fn commit(self, metadata: Option<V>) -> Result<(Self::Durable, Range<Location>), Error> {
         self.commit(metadata).await
+    }
+
+    fn into_mutable(self) -> Self::Mutable {
+        self.into_mutable()
     }
 }
 
@@ -857,6 +862,10 @@ impl<
 
     async fn into_merkleized(self) -> Result<Self::Merkleized, Error> {
         self.into_merkleized().await
+    }
+
+    fn steps(&self) -> u64 {
+        self.any.durable_state.steps
     }
 }
 
@@ -1071,6 +1080,16 @@ pub mod test {
                     assert!(db.get(&k).await.unwrap().is_none());
                 }
             }
+        });
+    }
+
+    // Test that merkleization state changes don't reset `steps`.
+    #[test_traced("DEBUG")]
+    fn test_current_unordered_fixed_db_steps_not_reset() {
+        let executor = deterministic::Runner::default();
+        executor.start(|context| async move {
+            let db = open_db(context, "steps_test").await;
+            crate::qmdb::any::test::test_any_db_steps_not_reset(db).await;
         });
     }
 

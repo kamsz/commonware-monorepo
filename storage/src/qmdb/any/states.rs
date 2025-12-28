@@ -81,6 +81,9 @@ pub trait MerkleizedNonDurableAny:
     + PrunableStore
     + Store<Key: Array, Value = <Self as LogStore>::Value, Error = Error>
 {
+    /// The mutable state type (Unmerkleized,NonDurable).
+    type Mutable: MutableAny<Key = Self::Key>;
+
     /// The durable state type (Merkleized,Durable).
     type Durable: CleanAny<Key = Self::Key>
         + MerkleizedStore<
@@ -95,6 +98,9 @@ pub trait MerkleizedNonDurableAny:
         self,
         metadata: Option<<Self as LogStore>::Value>,
     ) -> impl Future<Output = Result<(Self::Durable, Range<Location>), Error>>;
+
+    /// Convert this database into the mutable (Unmerkleized, NonDurable) state.
+    fn into_mutable(self) -> Self::Mutable;
 }
 
 /// Trait for the (Unmerkleized,NonDurable) state.
@@ -132,4 +138,7 @@ pub trait MutableAny:
 
     /// Convert this database into the provable (Merkleized, Non-durable) state.
     fn into_merkleized(self) -> impl Future<Output = Result<Self::Merkleized, Error>>;
+
+    /// Returns the number of steps to raise the inactivity floor on the next commit.
+    fn steps(&self) -> u64;
 }

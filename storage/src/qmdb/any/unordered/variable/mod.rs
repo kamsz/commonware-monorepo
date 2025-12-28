@@ -386,6 +386,16 @@ pub(super) mod test {
         });
     }
 
+    // Test that merkleization state changes don't reset `steps`.
+    #[test_traced("DEBUG")]
+    fn test_any_unordered_variable_db_steps_not_reset() {
+        let executor = deterministic::Runner::default();
+        executor.start(|context| async move {
+            let db = crate::qmdb::any::unordered::test::open_variable_db(context).await;
+            crate::qmdb::any::test::test_any_db_steps_not_reset(db).await;
+        });
+    }
+
     // FromSyncTestable implementation for from_sync_result tests
     mod from_sync_testable {
         use super::*;

@@ -397,6 +397,7 @@ where
     H: Hasher,
     Operation<K, V>: Codec,
 {
+    type Mutable = Db<E, C, I, H, Update<K, V>, Unmerkleized, NonDurable>;
     type Durable = Db<E, C, I, H, Update<K, V>, Merkleized<H>, Durable>;
 
     async fn commit(
@@ -404,6 +405,10 @@ where
         metadata: Option<V::Value>,
     ) -> Result<(Self::Durable, core::ops::Range<Location>), Error> {
         self.commit(metadata).await
+    }
+
+    fn into_mutable(self) -> Self::Mutable {
+        self.into_mutable()
     }
 }
 
@@ -432,6 +437,10 @@ where
 
     async fn into_merkleized(self) -> Result<Self::Merkleized, Error> {
         Ok(self.into_merkleized())
+    }
+
+    fn steps(&self) -> u64 {
+        self.durable_state.steps
     }
 }
 

@@ -147,7 +147,8 @@ pub(crate) async fn init_fixed_authenticated_log<
 }
 
 #[cfg(test)]
-mod test {
+// pub(crate) so qmdb/current can use the generic tests.
+pub(crate) mod test {
     use super::*;
     use crate::{
         qmdb::any::{FixedConfig, VariableConfig},
@@ -189,5 +190,53 @@ mod test {
             thread_pool: None,
             buffer_pool: PoolRef::new(NZUsize!(PAGE_SIZE), NZUsize!(PAGE_CACHE_SIZE)),
         }
+    }
+
+    use crate::{
+        kv::StoreMut,
+        qmdb::{
+            any::states::{CleanAny, MerkleizedNonDurableAny, MutableAny, UnmerkleizedDurableAny},
+            store::MerkleizedStore,
+        },
+        Persistable,
+    };
+    use commonware_cryptography::{sha256::Digest, Sha256};
+
+    /// Test that merkleization state changes don't reset `steps`.
+    pub(crate) async fn test_any_db_steps_not_reset<D>(db: D)
+    where
+        D: CleanAny<Key = Digest> + MerkleizedStore<Value = Digest, Digest = Digest>,
+        D::Mutable: StoreMut<Key = Digest, Value = Digest, Error = crate::qmdb::Error>,
+    {
+        // Create a db with a couple keys.
+        let mut db = db.into_mutable();
+
+        assert!(db
+            .create(Sha256::fill(1u8), Sha256::fill(2u8))
+            .await
+            .unwrap());
+        assert!(db
+            .create(Sha256::fill(3u8), Sha256::fill(4u8))
+            .await
+            .unwrap());
+        let (clean_db, _) = db.commit(None).await.unwrap();
+        let mut db = clean_db.into_mutable();
+
+        // Updating an existing key should make steps non-zero.
+        db.update(Sha256::fill(1u8), Sha256::fill(5u8))
+            .await
+            .unwrap();
+        let steps = db.steps();
+        assert_ne!(steps, 0);
+
+        // Steps shouldn't change from merkleization.
+        let db = db.into_merkleized().await.unwrap();
+        let db = db.into_mutable();
+        assert_eq!(db.steps(), steps);
+
+        // Cleanup
+        let (db, _) = db.commit(None).await.unwrap();
+        let db = db.into_merkleized().await.unwrap();
+        db.destroy().await.unwrap();
     }
 }
