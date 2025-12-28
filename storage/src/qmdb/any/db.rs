@@ -301,7 +301,7 @@ where
             last_commit_loc: self.last_commit_loc,
             snapshot: self.snapshot,
             active_keys: self.active_keys,
-            durable_state: store::Clean,
+            durable_state: self.durable_state,
             _update: core::marker::PhantomData,
         }
     }
@@ -326,7 +326,7 @@ where
             last_commit_loc: self.last_commit_loc,
             snapshot: self.snapshot,
             active_keys: self.active_keys,
-            durable_state: store::Dirty { steps: 0 },
+            durable_state: self.durable_state,
             _update: core::marker::PhantomData,
         }
     }

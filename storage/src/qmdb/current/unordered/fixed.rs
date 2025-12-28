@@ -543,7 +543,7 @@ impl<
             inactivity_floor_loc: self.any.inactivity_floor_loc,
             last_commit_loc: self.any.last_commit_loc,
             snapshot: self.any.snapshot,
-            durable_state: crate::qmdb::store::Clean,
+            durable_state: self.any.durable_state,
             active_keys: self.any.active_keys,
             _update: core::marker::PhantomData,
         };
