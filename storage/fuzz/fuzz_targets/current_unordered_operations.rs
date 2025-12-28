@@ -165,12 +165,9 @@ fn fuzz(data: FuzzInput) {
                 }
 
                 CurrentOperation::Prune => {
-                    let (durable_db, _) = db.commit(None).await.expect("Commit before prune should not fail");
-                    uncommitted_ops = 0;
-                    let mut clean_db = durable_db.into_merkleized().await.expect("into_merkleized should not fail");
-                    last_committed_op_count = clean_db.op_count();
-                    clean_db.prune(clean_db.inactivity_floor_loc()).await.expect("Prune should not fail");
-                    db = clean_db.into_mutable();
+                    let mut merkleized_db = db.into_merkleized().await.expect("into_merkleized should not fail");
+                    merkleized_db.prune(merkleized_db.inactivity_floor_loc()).await.expect("Prune should not fail");
+                    db = merkleized_db.into_mutable();
                 }
 
                 CurrentOperation::Root => {
@@ -217,16 +214,12 @@ fn fuzz(data: FuzzInput) {
                     if current_op_count == 0 {
                         continue;
                     }
-                    // Commit first to get Durable state (range_proof requires Durable)
-                    let (durable_db, _) = db.commit(None).await.expect("Commit should not fail");
-                    uncommitted_ops = 0;
-                    let clean_db = durable_db.into_merkleized().await.expect("into_merkleized should not fail");
-                    last_committed_op_count = clean_db.op_count();
+                    let merkleized_db = db.into_merkleized().await.expect("into_merkleized should not fail");
 
                     let start_loc = Location::new(start_loc % current_op_count.as_u64()).unwrap();
-                    let root = clean_db.root();
+                    let root = merkleized_db.root();
 
-                    if let Ok((range_proof, ops, chunks)) = clean_db
+                    if let Ok((range_proof, ops, chunks)) = merkleized_db
                         .range_proof(&mut hasher, start_loc, *max_ops)
                         .await {
                         // Try to verify the proof when providing bad proof digests.
@@ -247,16 +240,16 @@ fn fuzz(data: FuzzInput) {
                         // Try to verify the proof when providing bad input chunks.
                         if &chunks != bad_chunks {
                             assert!(!Current::<deterministic::Context, Key, Value, Sha256, TwoCap, 32>::verify_range_proof(
-                                    &mut hasher,
-                                    &range_proof,
-                                    start_loc,
-                                    &ops,
-                                    bad_chunks,
-                                    &root
-                                ), "proof with bad chunks should not verify");
+                                &mut hasher,
+                                &range_proof,
+                                start_loc,
+                                &ops,
+                                bad_chunks,
+                                &root
+                            ), "proof with bad chunks should not verify");
                         }
                     }
-                    db = clean_db.into_mutable();
+                    db = merkleized_db.into_mutable();
                 }
 
                 CurrentOperation::KeyValueProof { key } => {

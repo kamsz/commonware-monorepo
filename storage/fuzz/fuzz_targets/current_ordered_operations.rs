@@ -187,12 +187,9 @@ fn fuzz(data: FuzzInput) {
                 }
 
                 CurrentOperation::Prune => {
-                    let (durable_db, _) = db.commit(None).await.expect("Commit should not fail");
-                    let mut clean_db = durable_db.into_merkleized().await.expect("into_merkleized should not fail");
-                    clean_db.prune(clean_db.inactivity_floor_loc()).await.expect("Prune should not fail");
-                    last_committed_op_count = clean_db.op_count();
-                    uncommitted_ops = 0;
-                    db = clean_db.into_mutable();
+                    let mut merkleized_db = db.into_merkleized().await.expect("into_merkleized should not fail");
+                    merkleized_db.prune(merkleized_db.inactivity_floor_loc()).await.expect("Prune should not fail");
+                    db = merkleized_db.into_mutable();
                 }
 
                 CurrentOperation::Root => {
@@ -235,11 +232,11 @@ fn fuzz(data: FuzzInput) {
                 }
 
                 CurrentOperation::ArbitraryProof {start_loc, bad_digests, max_ops, bad_chunks} => {
-                    if db.op_count() == 0 {
+                    let current_op_count = db.op_count();
+                    if current_op_count == 0 {
                         continue;
                     }
                     let merkleized_db = db.into_merkleized().await.expect("into_merkleized should not fail");
-                    let current_op_count = merkleized_db.op_count();
 
                     let start_loc = Location::new(start_loc % current_op_count.as_u64()).unwrap();
                     let root = merkleized_db.root();

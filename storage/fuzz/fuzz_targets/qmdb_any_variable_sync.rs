@@ -166,22 +166,18 @@ fn fuzz(input: FuzzInput) {
             <Sha256 as commonware_cryptography::Hasher>::Digest,
         > = HashMap::new();
 
-        let mut has_uncommitted = false;
-
         for op in &input.ops {
             match op {
                 Operation::Update { key, value_bytes } => {
                     db.update(Key::new(*key), value_bytes.to_vec())
                         .await
                         .expect("Update should not fail");
-                    has_uncommitted = true;
                 }
 
                 Operation::Delete { key } => {
                     db.delete(Key::new(*key))
                         .await
                         .expect("Delete should not fail");
-                    has_uncommitted = true;
                 }
 
                 Operation::Commit { metadata_bytes } => {
@@ -192,7 +188,6 @@ fn fuzz(input: FuzzInput) {
                     let clean_db = durable_db.into_merkleized();
                     historical_roots.insert(clean_db.op_count(), clean_db.root());
                     db = clean_db.into_mutable();
-                    has_uncommitted = false;
                 }
 
                 Operation::Prune => {
@@ -215,18 +210,19 @@ fn fuzz(input: FuzzInput) {
                 Operation::Proof { start_loc, max_ops } => {
                     let op_count = db.op_count();
                     let oldest_retained_loc = db.inactivity_floor_loc();
-                    if op_count > 0 && !has_uncommitted {
-                        if *start_loc < oldest_retained_loc || *start_loc >= *op_count {
-                            continue;
-                        }
-
-                        let clean_db = db.into_merkleized();
-                        if let Ok((proof, log)) = clean_db.proof(*start_loc, *max_ops).await {
-                            let root = clean_db.root();
-                            assert!(verify_proof(&mut hasher, &proof, *start_loc, &log, &root));
-                        }
-                        db = clean_db.into_mutable();
+                    if op_count == 0 {
+                        continue;
                     }
+                    if *start_loc < oldest_retained_loc || *start_loc >= *op_count {
+                        continue;
+                    }
+
+                    let clean_db = db.into_merkleized();
+                    if let Ok((proof, log)) = clean_db.proof(*start_loc, *max_ops).await {
+                        let root = clean_db.root();
+                        assert!(verify_proof(&mut hasher, &proof, *start_loc, &log, &root));
+                    }
+                    db = clean_db.into_mutable();
                 }
 
                 Operation::HistoricalProof {
@@ -235,24 +231,25 @@ fn fuzz(input: FuzzInput) {
                     max_ops,
                 } => {
                     let op_count = db.op_count();
-                    if op_count > 0 && !has_uncommitted {
-                        let op_count = Location::new(*size % *op_count).unwrap() + 1;
-
-                        if *start_loc >= op_count || op_count > max_ops.get() {
-                            continue;
-                        }
-
-                        let clean_db = db.into_merkleized();
-                        if let Ok((proof, log)) = clean_db
-                            .historical_proof(op_count, *start_loc, *max_ops)
-                            .await
-                        {
-                            if let Some(root) = historical_roots.get(&op_count) {
-                                assert!(verify_proof(&mut hasher, &proof, *start_loc, &log, root));
-                            }
-                        }
-                        db = clean_db.into_mutable();
+                    if op_count == 0 {
+                        continue;
                     }
+                    let op_count = Location::new(*size % *op_count).unwrap() + 1;
+
+                    if *start_loc >= op_count || op_count > max_ops.get() {
+                        continue;
+                    }
+
+                    let clean_db = db.into_merkleized();
+                    if let Ok((proof, log)) = clean_db
+                        .historical_proof(op_count, *start_loc, *max_ops)
+                        .await
+                    {
+                        if let Some(root) = historical_roots.get(&op_count) {
+                            assert!(verify_proof(&mut hasher, &proof, *start_loc, &log, root));
+                        }
+                    }
+                    db = clean_db.into_mutable();
                 }
 
                 Operation::Sync => {
@@ -271,11 +268,9 @@ fn fuzz(input: FuzzInput) {
                 }
 
                 Operation::Root => {
-                    if !has_uncommitted {
-                        let clean_db = db.into_merkleized();
-                        let _ = clean_db.root();
-                        db = clean_db.into_mutable();
-                    }
+                    let clean_db = db.into_merkleized();
+                    let _ = clean_db.root();
+                    db = clean_db.into_mutable();
                 }
 
                 Operation::SimulateFailure => {
@@ -289,7 +284,6 @@ fn fuzz(input: FuzzInput) {
                     .await
                     .expect("Failed to init source db")
                     .into_mutable();
-                    has_uncommitted = false;
                 }
             }
         }
