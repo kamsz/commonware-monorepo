@@ -818,23 +818,13 @@ impl<E: RStorage + Clock + Metrics, D: Digest> DirtyMmr<E, D> {
     }
 }
 
-impl<E: RStorage + Clock + Metrics + Sync, D: Digest, S: State<D> + Send + Sync> Storage<D>
-    for Mmr<E, D, S>
-{
+impl<E: RStorage + Clock + Metrics + Sync, D: Digest> Storage<D> for CleanMmr<E, D> {
     fn size(&self) -> Position {
         self.size()
     }
 
     async fn get_node(&self, position: Position) -> Result<Option<D>, Error> {
-        if let Some(node) = self.mem_mmr.get_node(position) {
-            return Ok(Some(node));
-        }
-
-        match self.journal.read(*position).await {
-            Ok(item) => Ok(Some(item)),
-            Err(JError::ItemPruned(_)) => Ok(None),
-            Err(e) => Err(Error::JournalError(e)),
-        }
+        self.get_node(position).await
     }
 }
 
